@@ -29,6 +29,9 @@ import '../../l10n/app_localizations.dart';
 
 /// 音频播放器主屏幕
 class AudioPlayerScreen extends ConsumerStatefulWidget {
+  /// 导航路由名：全局迷你播放器据此在全屏播放页隐藏。
+  static const String routeName = '/audio-player';
+
   const AudioPlayerScreen({super.key});
 
   @override

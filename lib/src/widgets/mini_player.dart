@@ -14,6 +14,7 @@ import '../providers/player_lyric_style_provider.dart';
 import '../providers/settings_provider.dart';
 import '../screens/audio_player_screen.dart';
 import '../services/jasmr_api_service.dart';
+import '../utils/app_navigator.dart';
 import '../utils/local_file_url.dart';
 import 'privacy_blur_cover.dart';
 import 'volume_control.dart';
@@ -322,7 +323,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () {
-                                  Navigator.of(context).push(
+                                  final navigator =
+                                      rootNavigatorKey.currentState ??
+                                      Navigator.of(context);
+                                  navigator.push(
                                     _PlayerPageRoute(
                                       builder: (context) =>
                                           const AudioPlayerScreen(),
@@ -385,33 +389,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  onPressed: () async {
-                                    try {
-                                      await ref
-                                          .read(
-                                            audioPlayerControllerProvider
-                                                .notifier,
-                                          )
-                                          .skipToPrevious();
-                                    } catch (e) {
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            e.toString().replaceAll(
-                                              'Exception: ',
-                                              '',
-                                            ),
-                                          ),
-                                          duration: const Duration(seconds: 1),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(Icons.skip_previous),
-                                  iconSize: 24,
+                                  onPressed: () =>
+                                      _seekRelative(const Duration(seconds: -10)),
+                                  icon: const Icon(Icons.replay_10_rounded),
+                                  iconSize: 26,
                                 ),
                                 if (isTrackLoading)
                                   const SizedBox(
@@ -451,33 +432,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                                     iconSize: 28,
                                   ),
                                 IconButton(
-                                  onPressed: () async {
-                                    try {
-                                      await ref
-                                          .read(
-                                            audioPlayerControllerProvider
-                                                .notifier,
-                                          )
-                                          .skipToNext();
-                                    } catch (e) {
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            e.toString().replaceAll(
-                                              'Exception: ',
-                                              '',
-                                            ),
-                                          ),
-                                          duration: const Duration(seconds: 1),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(Icons.skip_next),
-                                  iconSize: 24,
+                                  onPressed: () =>
+                                      _seekRelative(const Duration(seconds: 10)),
+                                  icon: const Icon(Icons.forward_10_rounded),
+                                  iconSize: 26,
                                 ),
                                 // Volume control (desktop platforms only)
                                 Consumer(
@@ -564,6 +522,23 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     return player;
   }
 
+  Future<void> _seekRelative(Duration delta) async {
+    final current = ref.read(positionProvider).valueOrNull ?? Duration.zero;
+    final total = ref.read(durationProvider).valueOrNull;
+    var target = current + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    if (total != null && total > Duration.zero && target > total) {
+      target = total;
+    }
+    try {
+      await ref
+          .read(audioPlayerControllerProvider.notifier)
+          .seekAndPersist(target);
+    } catch (_) {
+      // 播放器尚未就绪时忽略。
+    }
+  }
+
   Widget _buildArtwork(
     BuildContext context,
     AudioTrack track, {
@@ -634,7 +609,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
 /// - Back via button: fade out (letting Hero fly back when available)
 class _PlayerPageRoute<T> extends PageRoute<T>
     with CupertinoRouteTransitionMixin<T> {
-  _PlayerPageRoute({required this.builder});
+  _PlayerPageRoute({required this.builder})
+    : super(settings: const RouteSettings(name: AudioPlayerScreen.routeName));
 
   final WidgetBuilder builder;
 

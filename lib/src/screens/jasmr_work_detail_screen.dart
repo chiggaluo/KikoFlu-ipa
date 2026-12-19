@@ -134,7 +134,12 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
       if (!mounted) return;
       await Navigator.of(
         context,
-      ).push(MaterialPageRoute(builder: (_) => const AudioPlayerScreen()));
+      ).push(
+        MaterialPageRoute(
+          settings: const RouteSettings(name: AudioPlayerScreen.routeName),
+          builder: (_) => const AudioPlayerScreen(),
+        ),
+      );
     } catch (e) {
       if (mounted) {
         SnackBarUtil.showError(

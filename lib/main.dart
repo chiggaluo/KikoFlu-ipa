@@ -20,6 +20,8 @@ import 'package:sqlite3/open.dart' as sqlite3_open;
 import 'src/screens/login_screen.dart';
 import 'src/screens/main_screen.dart';
 import 'src/widgets/desktop_floating_lyric.dart';
+import 'src/widgets/global_mini_player_shell.dart';
+import 'src/utils/app_navigator.dart';
 import 'src/utils/theme.dart';
 import 'src/services/storage_service.dart';
 import 'src/services/subtitle_library_service.dart';
@@ -384,6 +386,7 @@ class KikoeruApp extends ConsumerStatefulWidget {
 class _KikoeruAppState extends ConsumerState<KikoeruApp>
     with WindowListener, WidgetsBindingObserver {
   final _appearanceService = PlatformAppearanceService.instance;
+  final GlobalShellRouteObserver _shellRouteObserver = GlobalShellRouteObserver();
 
   @override
   void initState() {
@@ -555,6 +558,12 @@ class _KikoeruAppState extends ConsumerState<KikoeruApp>
             effectiveLocale,
           ),
           themeMode: mode,
+          navigatorKey: rootNavigatorKey,
+          navigatorObservers: [_shellRouteObserver],
+          builder: (context, child) => GlobalMiniPlayerShell(
+            observer: _shellRouteObserver,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: ScreenAwakeObserver(child: _buildHomeScreen()),
         );
       },
