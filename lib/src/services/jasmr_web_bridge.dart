@@ -84,7 +84,7 @@ class JasmrWebBridge {
       final raw = await controller
           .evaluateJavascript(
             source:
-                'JSON.stringify({title: document.title, href: location.href, ready: document.readyState})',
+                'JSON.stringify({title: document.title, href: location.href, ready: document.readyState, bodyLen: document.body && document.body.innerText ? document.body.innerText.trim().length : 0, hasContent: !!document.querySelector("article, .post, .entry-title, .site-content, .post-item, h1.page-title, main")})',
           )
           .timeout(const Duration(seconds: 10));
       dynamic data = raw;
@@ -104,9 +104,15 @@ class JasmrWebBridge {
     final href = (state['href'] ?? '').toString();
     final title = (state['title'] ?? '').toString();
     final ready = (state['ready'] ?? '').toString();
+    final bodyLen = (state['bodyLen'] as num?)?.toInt() ?? 0;
+    final hasContent = state['hasContent'] == true;
     return href.contains('japaneseasmr.com') &&
         !_isChallengeTitle(title) &&
-        (ready.isEmpty || ready == 'complete');
+        (ready.isEmpty || ready == 'complete') &&
+        // 挑战页加载过程中标题可能暂时为空/是站点标题，不能只看标题；
+        // 必须确认页面真的渲染出了站点正文和文章结构。
+        bodyLen > 150 &&
+        hasContent;
   }
 
   /// 轮询隐藏 WebView，直到页面真正进入站点正常页面（不是 CF 挑战页）。
@@ -183,9 +189,18 @@ class JasmrWebBridge {
       if (gen != _generation) {
         throw StateError('Japanese ASMR bridge was reset');
       }
-      final ok = await _waitUntilNormalPage(
-        timeout: const Duration(seconds: 20),
-      );
+      var ok = await _waitUntilNormalPage(timeout: const Duration(seconds: 12));
+      if (gen != _generation) {
+        throw StateError('Japanese ASMR bridge was reset');
+      }
+      if (!ok) {
+        // 验证页刚放行时 cf_clearance 可能稍晚才写入 Cookie 罐；重新加载一次
+        // 让隐藏 WebView 用新 Cookie 重走请求，而不是直接失败回退到 Dio。
+        try {
+          await _controller?.reload();
+        } catch (_) {}
+        ok = await _waitUntilNormalPage(timeout: const Duration(seconds: 25));
+      }
       if (gen != _generation) {
         throw StateError('Japanese ASMR bridge was reset');
       }

@@ -256,7 +256,7 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
     try {
       final raw = await controller.evaluateJavascript(
         source:
-            'JSON.stringify({title: document.title, href: location.href, ready: document.readyState})',
+            'JSON.stringify({title: document.title, href: location.href, ready: document.readyState, bodyLen: document.body && document.body.innerText ? document.body.innerText.trim().length : 0, hasContent: !!document.querySelector("article, .post, .entry-title, .site-content, .post-item, h1.page-title, main")})',
       );
       dynamic data = raw;
       if (data is String) {
@@ -279,17 +279,23 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
       final href = (state?['href'] ?? '').toString();
       final title = (state?['title'] ?? '').toString();
       final ready = (state?['ready'] ?? '').toString();
-      // 还没进入站点页面，或仍停留在 Cloudflare 挑战页，继续等。
+      final bodyLen = (state?['bodyLen'] as num?)?.toInt() ?? 0;
+      final hasContent = state?['hasContent'] == true;
+      // 还没进入站点页面，或仍停留在 Cloudflare 挑战页（挑战过程中标题可能
+      // 暂时为空或显示站点名，所以必须同时确认正文和文章结构已经渲染）。
       if (!href.contains('japaneseasmr.com') ||
           _isChallengeTitle(title) ||
-          (ready.isNotEmpty && ready != 'complete')) {
+          (ready.isNotEmpty && ready != 'complete') ||
+          bodyLen <= 150 ||
+          !hasContent) {
         _normalTicks = 0;
         if (mounted && _hint != s.jasmrVerifyNotPassed) {
           setState(() => _hint = s.jasmrVerifyNotPassed);
         }
         return;
       }
-      // 连续两次轮询都确认是正常站点页面才算真正放行，避免挑战页切换瞬间误判。
+      // 连续两次轮询（间隔 2 秒）都确认是正常站点正文才算真正放行，
+      // 避免挑战页还没结束就提前保存并关闭验证页。
       _normalTicks++;
       if (_normalTicks < 2) return;
 
