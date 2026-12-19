@@ -5,6 +5,7 @@ import 'package:kikoeru_flutter/src/widgets/playlist_add_works_dialog.dart';
 
 Widget _testApp({
   required ValueChanged<List<String>> onAddWorks,
+  ValueChanged<List<String>>? onAddJasmrWorks,
 }) {
   return MaterialApp(
     locale: const Locale('en'),
@@ -20,6 +21,7 @@ Widget _testApp({
                   context: context,
                   builder: (context) => PlaylistAddWorksDialog(
                     onAddWorks: onAddWorks,
+                    onAddJasmrWorks: onAddJasmrWorks ?? (_) {},
                   ),
                 );
               },

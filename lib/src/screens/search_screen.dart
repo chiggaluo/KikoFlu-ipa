@@ -198,8 +198,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     });
   }
 
-  Future<void> _performSearch() async {
-    if (_searchConditions.isEmpty) {
+  Future<void> _performSearch({
+    List<SearchCondition>? conditionsOverride,
+  }) async {
+    final searchConditions = conditionsOverride ?? _searchConditions;
+    if (searchConditions.isEmpty) {
       SnackBarUtil.showWarning(
         context,
         S.of(context).addAtLeastOneSearchCondition,
@@ -209,7 +212,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
 
     // 构建搜索关键词
     List<String> searchParts = [];
-    for (var condition in _searchConditions) {
+    for (var condition in searchConditions) {
       searchParts.add(condition.toSearchString());
     }
 
@@ -229,7 +232,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     // 构建搜索条件列表用于显示
     final searchParams = {
       'keyword': searchKeyword,
-      'conditions': _searchConditions
+      'conditions': searchConditions
           .map(
             (c) => {
               'type': c.type.localizedLabel(context),
@@ -252,7 +255,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     }
 
     // 构建可读的显示文本
-    final displayParts = _searchConditions.map((c) {
+    final displayParts = searchConditions.map((c) {
       final prefix = c.isExclude ? '${S.of(context).excludeMode} ' : '';
       final value = c.type == SearchType.rjNumber
           ? 'RJ${c.value}'
@@ -277,7 +280,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
 
     // 跳转到搜索结果页面：一次同时查 ASMR.one 与 Japanese ASMR
     if (mounted) {
-      final plainQuery = _searchConditions
+      final plainQuery = searchConditions
           .map((c) => c.value.trim())
           .where((value) => value.isNotEmpty)
           .join(' ');
@@ -291,6 +294,26 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
         ),
       );
     }
+  }
+
+  /// 输入框里有内容时直接连同已有条件一起搜索，不需要先点“添加”。
+  void _performImmediateSearch() {
+    final value = _searchController.text.trim();
+    if (value.isEmpty) {
+      _performSearch();
+      return;
+    }
+    final conditions = [
+      ..._searchConditions,
+      SearchCondition(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        type: _currentSearchType,
+        value: value,
+        isExclude: _isExcludeMode,
+      ),
+    ];
+    FocusScope.of(context).unfocus();
+    _performSearch(conditionsOverride: conditions);
   }
 
   /// 从历史记录执行搜索
@@ -677,7 +700,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                           selection.lastIndexOf(' ('),
                         );
                         _searchController.text = name;
-                        _addSearchCondition();
+                        _performImmediateSearch();
                       },
                       fieldViewBuilder:
                           (context, controller, focusNode, onSubmitted) {
@@ -707,7 +730,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                               textInputAction: TextInputAction.done,
                               onSubmitted: (_) {
                                 onSubmitted();
-                                _addSearchCondition();
+                                _performImmediateSearch();
                               },
                             );
                           },
@@ -722,7 +745,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                           ? [FilteringTextInputFormatter.digitsOnly]
                           : null,
                       textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _addSearchCondition(),
+                      onSubmitted: (_) => _performImmediateSearch(),
                     ),
             ),
           ),
@@ -730,14 +753,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
           SizedBox(
             height: 48,
             child: FilledButton.icon(
-              onPressed: _addSearchCondition,
-              icon: const Icon(Icons.add),
-              label: Text(S.of(context).add),
+              onPressed: _performImmediateSearch,
+              icon: const Icon(Icons.search),
+              label: Text(S.of(context).search),
               style: FilledButton.styleFrom(
                 shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
               ),
             ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: _addSearchCondition,
+            icon: const Icon(Icons.add),
+            tooltip: S.of(context).add,
+            style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
           ),
         ],
       ),
@@ -750,11 +780,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
       SizedBox(
         width: double.infinity,
         child: FilledButton.icon(
-          onPressed: _searchConditions.isEmpty ? null : _performSearch,
+          onPressed: _performImmediateSearch,
           icon: const Icon(Icons.search),
           label: Text(
             _searchConditions.isEmpty
-                ? S.of(context).enterSearchContent
+                ? S.of(context).search
                 : '${S.of(context).search} (${_searchConditions.length})',
           ),
           style: FilledButton.styleFrom(

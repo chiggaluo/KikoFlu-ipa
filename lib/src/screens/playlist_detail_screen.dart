@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/playlist_detail_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/jasmr_providers.dart';
 import '../providers/playlist_display_provider.dart';
 import '../providers/work_card_display_provider.dart';
 import '../models/playlist.dart';
@@ -272,6 +273,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         onAddWorks: (ids) {
           _addWorks(ids);
         },
+        onAddJasmrWorks: (ids) {
+          _addJasmrWorks(ids);
+        },
       ),
     );
   }
@@ -316,6 +320,88 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         context,
         S.of(context).addFailedWithError(e.toString()),
       );
+    }
+  }
+
+  static String? _rjOf(String? raw) {
+    if (raw == null) return null;
+    final match = RegExp(
+      r'(RJ|RE|VJ|BJ)\d{5,}',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    return match?.group(0)?.toUpperCase();
+  }
+
+  /// 通过 RJ 号批量解析 Japanese ASMR 作品并作为本地条目加入歌单。
+  Future<void> _addJasmrWorks(List<String> workIds) async {
+    if (workIds.isEmpty) {
+      SnackBarUtil.showWarning(context, S.of(context).noValidWorkIds);
+      return;
+    }
+    if (!mounted) return;
+    SnackBarUtil.showLoading(
+      context,
+      S.of(context).addingNWorks(workIds.length),
+    );
+
+    final api = ref.read(jasmrApiServiceProvider);
+    final db = JasmrDatabase.instance;
+    var added = 0;
+    for (final rawId in workIds) {
+      final id = rawId.toUpperCase();
+      try {
+        JasmrWork? match = await db.getWork(id);
+        if (match == null) {
+          final page = await api.search(id);
+          for (final work in page.works) {
+            if (_rjOf(work.id) == id || _rjOf(work.title) == id) {
+              match = work;
+              break;
+            }
+          }
+        }
+        if (match == null) continue;
+        var resolved = match;
+
+        // 尽量补全详情（音频/章节/封面），保证之后离线也能直接打开播放。
+        if ((resolved.audioUrl ?? '').isEmpty || resolved.chapters.isEmpty) {
+          try {
+            final detailed = await api.fetchWorkDetails(resolved);
+            await db.upsertWork(detailed);
+            resolved = await db.getWork(detailed.id) ?? detailed;
+          } catch (_) {
+            await db.upsertWork(resolved);
+          }
+        } else {
+          await db.upsertWork(resolved);
+        }
+
+        await db.addPlaylistItem(
+          playlistId: widget.playlistId,
+          source: 'jasmr',
+          refId: resolved.id,
+          title: resolved.title,
+          coverUrl: resolved.coverUrl,
+          payload: resolved.toJsonString(),
+        );
+        added++;
+      } catch (_) {
+        // 单个作品解析失败不影响整批其余作品。
+      }
+    }
+
+    if (!mounted) return;
+    ref.read(jasmrLocalRevisionProvider.notifier).state++;
+    await _loadLocalItems();
+    if (!mounted) return;
+    SnackBarUtil.hide(context);
+    if (added > 0) {
+      SnackBarUtil.showSuccess(
+        context,
+        S.of(context).addedNWorksSuccess(added),
+      );
+    } else {
+      SnackBarUtil.showWarning(context, S.of(context).noValidWorkIds);
     }
   }
 
@@ -740,6 +826,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       source: '${row['source']}',
       refId: '${row['ref_id']}',
     );
+    ref.read(jasmrLocalRevisionProvider.notifier).state++;
     await _loadLocalItems();
   }
 
@@ -751,6 +838,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     return SliverToBoxAdapter(
       child: PlaylistMetadataSection(
         metadata: metadata,
+        extraWorksCount: _localItems.length,
         isOwner: metadata.userName == currentUserName,
         isMasonry: isMasonry,
         onToggleLayout: () =>

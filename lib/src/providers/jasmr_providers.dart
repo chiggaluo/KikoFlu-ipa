@@ -14,6 +14,14 @@ final jasmrDatabaseProvider = Provider<JasmrDatabase>((ref) {
   return JasmrDatabase.instance;
 });
 
+/// 各播放列表的本地 Japanese ASMR 条目数量；本地条目增删后自动刷新。
+final jasmrPlaylistItemCountsProvider = FutureProvider<Map<String, int>>((
+  ref,
+) async {
+  ref.watch(jasmrLocalRevisionProvider);
+  return ref.read(jasmrDatabaseProvider).getPlaylistItemCounts();
+});
+
 /// 本地收藏状态版本号；任何本地标记写入后自增，驱动卡片与详情刷新。
 final jasmrLocalRevisionProvider = StateProvider<int>((ref) => 0);
 

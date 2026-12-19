@@ -9,9 +9,14 @@ class PlaylistAddWorksDialog extends StatefulWidget {
   const PlaylistAddWorksDialog({
     super.key,
     required this.onAddWorks,
+    required this.onAddJasmrWorks,
   });
 
+  /// ASMR.one 服务器播放列表添加。
   final ValueChanged<List<String>> onAddWorks;
+
+  /// Japanese ASMR 本地播放列表添加（RJ 号批量解析后存入本地）。
+  final ValueChanged<List<String>> onAddJasmrWorks;
 
   @override
   State<PlaylistAddWorksDialog> createState() => _PlaylistAddWorksDialogState();
@@ -20,6 +25,7 @@ class PlaylistAddWorksDialog extends StatefulWidget {
 class _PlaylistAddWorksDialogState extends State<PlaylistAddWorksDialog> {
   final TextEditingController _textController = TextEditingController();
   List<String> _parsedWorkIds = [];
+  bool _jasmrSource = false;
 
   @override
   void dispose() {
@@ -58,6 +64,30 @@ class _PlaylistAddWorksDialogState extends State<PlaylistAddWorksDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: [
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: const Icon(Icons.cloud_outlined, size: 16),
+                  label: Text(S.of(context).sourceAsmrOne),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: const Icon(Icons.offline_pin_outlined, size: 16),
+                  label: Text(S.of(context).sourceJapaneseAsmr),
+                ),
+              ],
+              selected: {_jasmrSource},
+              onSelectionChanged: (selection) {
+                setState(() => _jasmrSource = selection.first);
+              },
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            ),
+          ),
+          const SizedBox(height: 12),
           Text(
             S.of(context).addWorksInputHint,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -108,8 +138,13 @@ class _PlaylistAddWorksDialogState extends State<PlaylistAddWorksDialog> {
 
   void _submitParsedIds() {
     final ids = List<String>.unmodifiable(_parsedWorkIds);
+    final useJasmr = _jasmrSource;
     Navigator.of(context).pop();
-    widget.onAddWorks(ids);
+    if (useJasmr) {
+      widget.onAddJasmrWorks(ids);
+    } else {
+      widget.onAddWorks(ids);
+    }
   }
 }
 

@@ -11,6 +11,7 @@ import '../services/jasmr_session.dart';
 import 'jasmr_verify_screen.dart';
 import '../utils/chapter_time.dart';
 import '../utils/snackbar_util.dart';
+import '../widgets/add_local_to_playlist_dialog.dart';
 import '../widgets/jasmr_bookmark_manager.dart';
 import '../widgets/review_progress_dialog.dart';
 import '../../l10n/app_localizations.dart';
@@ -180,6 +181,21 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
     }
   }
 
+  Future<void> _showAddToPlaylist(JasmrWork work) async {
+    final s = S.of(context);
+    final playlist = await AddLocalToPlaylistDialog.show(
+      context: context,
+      source: 'jasmr',
+      refId: work.id,
+      title: work.title,
+      coverUrl: work.coverUrl,
+      payload: work.toJsonString(),
+    );
+    if (playlist != null && mounted) {
+      SnackBarUtil.showSuccess(context, s.addedToPlaylist(playlist.name));
+    }
+  }
+
   Future<void> _showCategory(JasmrWork work, JasmrUserState? state) async {
     final manager = JasmrBookmarkManager(ref: ref, context: context);
     await manager.showCategoryDialog(work: work, state: state);
@@ -212,6 +228,12 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
               ),
               tooltip: s.markWork,
               onPressed: () => _showMark(display, state),
+            ),
+          if (display != null)
+            IconButton(
+              icon: const Icon(Icons.playlist_add),
+              tooltip: s.addToPlaylist,
+              onPressed: () => _showAddToPlaylist(display),
             ),
           if (display?.pageUrl != null && display!.pageUrl!.isNotEmpty)
             IconButton(

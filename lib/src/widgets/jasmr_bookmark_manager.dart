@@ -27,14 +27,19 @@ class JasmrBookmarkManager {
       currentProgress: state?.progress,
       currentRating: state?.rating,
       title: s.markWork,
-      onAddToPlaylist: () => AddLocalToPlaylistDialog.show(
-        context: context,
-        source: 'jasmr',
-        refId: work.id,
-        title: work.title,
-        coverUrl: work.coverUrl,
-        payload: work.toJsonString(),
-      ),
+      onAddToPlaylist: () async {
+        final playlist = await AddLocalToPlaylistDialog.show(
+          context: context,
+          source: 'jasmr',
+          refId: work.id,
+          title: work.title,
+          coverUrl: work.coverUrl,
+          payload: work.toJsonString(),
+        );
+        if (playlist != null && context.mounted) {
+          SnackBarUtil.showSuccess(context, s.addedToPlaylist(playlist.name));
+        }
+      },
     );
     if (result == null || !context.mounted) return;
 

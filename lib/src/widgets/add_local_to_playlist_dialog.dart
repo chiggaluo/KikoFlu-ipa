@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/playlist.dart';
 import '../providers/auth_provider.dart';
+import '../providers/jasmr_providers.dart';
 import '../services/jasmr_database.dart';
-import '../utils/snackbar_util.dart';
 import '../../l10n/app_localizations.dart';
 import 'responsive_dialog.dart';
 
@@ -27,7 +27,7 @@ class AddLocalToPlaylistDialog extends ConsumerStatefulWidget {
     this.payload,
   });
 
-  static Future<bool?> show({
+  static Future<Playlist?> show({
     required BuildContext context,
     required String source,
     required String refId,
@@ -35,7 +35,7 @@ class AddLocalToPlaylistDialog extends ConsumerStatefulWidget {
     String? coverUrl,
     String? payload,
   }) {
-    return showResponsiveBottomSheet<bool>(
+    return showResponsiveBottomSheet<Playlist>(
       context: context,
       builder: (context) => AddLocalToPlaylistDialog(
         source: source,
@@ -58,6 +58,7 @@ class _AddLocalToPlaylistDialogState
   String? _error;
   List<Playlist> _playlists = const [];
   final Set<String> _alreadyIn = {};
+  Map<String, int> _localCounts = const {};
 
   @override
   void initState() {
@@ -94,8 +95,10 @@ class _AddLocalToPlaylistDialogState
           _alreadyIn.add(playlist.id);
         }
       }
+      final counts = await JasmrDatabase.instance.getPlaylistItemCounts();
       if (!mounted) return;
       setState(() {
+        _localCounts = counts;
         _playlists = all;
         _loading = false;
       });
@@ -109,17 +112,23 @@ class _AddLocalToPlaylistDialogState
   }
 
   Future<void> _add(Playlist playlist) async {
-    await JasmrDatabase.instance.addPlaylistItem(
-      playlistId: playlist.id,
-      source: widget.source,
-      refId: widget.refId,
-      title: widget.title,
-      coverUrl: widget.coverUrl,
-      payload: widget.payload,
-    );
-    if (!mounted) return;
-    setState(() => _alreadyIn.add(playlist.id));
-    SnackBarUtil.showSuccess(context, S.of(context).addedToPlaylist(playlist.name));
+    try {
+      await JasmrDatabase.instance.addPlaylistItem(
+        playlistId: playlist.id,
+        source: widget.source,
+        refId: widget.refId,
+        title: widget.title,
+        coverUrl: widget.coverUrl,
+        payload: widget.payload,
+      );
+      if (!mounted) return;
+      ref.read(jasmrLocalRevisionProvider.notifier).state++;
+      // 点歌单名字即完成添加并自动关闭，不再需要额外点确定。
+      Navigator.of(context).pop(playlist);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    }
   }
 
   @override
@@ -131,10 +140,7 @@ class _AddLocalToPlaylistDialogState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          BottomSheetHeader(
-            title: s.addToPlaylist,
-            subtitle: widget.title,
-          ),
+          BottomSheetHeader(title: s.addToPlaylist, subtitle: widget.title),
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(32),
@@ -158,6 +164,8 @@ class _AddLocalToPlaylistDialogState
                 itemBuilder: (context, index) {
                   final playlist = _playlists[index];
                   final added = _alreadyIn.contains(playlist.id);
+                  final totalCount =
+                      playlist.worksCount + (_localCounts[playlist.id] ?? 0);
                   return ListTile(
                     leading: Icon(
                       added ? Icons.check_circle : Icons.playlist_play,
@@ -168,11 +176,12 @@ class _AddLocalToPlaylistDialogState
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: Text('${playlist.worksCount}'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.add),
-                      onPressed: added ? null : () => _add(playlist),
+                    subtitle: Text('$totalCount'),
+                    trailing: Icon(
+                      added ? Icons.check : Icons.add,
+                      color: added ? theme.colorScheme.primary : null,
                     ),
+                    onTap: () => _add(playlist),
                   );
                 },
               ),
