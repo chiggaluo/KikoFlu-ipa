@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Japanese ASMR 站点会话（Cloudflare 人机验证通过后的凭据）。
@@ -9,6 +10,9 @@ class JasmrSession {
   static const String _kCookie = 'jasmr_cf_cookie';
   static const String _kUserAgent = 'jasmr_cf_user_agent';
   static const String _kSavedAt = 'jasmr_cf_saved_at';
+
+  /// 每次保存或清除会话时自增，页面据此自动重试之前失败的请求。
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static bool _loaded = false;
   static String? _cookie;
@@ -49,6 +53,7 @@ class JasmrSession {
     await prefs.setString(_kCookie, cookie);
     await prefs.setString(_kUserAgent, userAgent);
     await prefs.setInt(_kSavedAt, _savedAt!);
+    revision.value++;
   }
 
   static Future<void> clear() async {
@@ -60,6 +65,7 @@ class JasmrSession {
     await prefs.remove(_kCookie);
     await prefs.remove(_kUserAgent);
     await prefs.remove(_kSavedAt);
+    revision.value++;
   }
 
   /// 给站点域名（japaneseasmr.com）请求追加的请求头。

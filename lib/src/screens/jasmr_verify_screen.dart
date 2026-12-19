@@ -66,6 +66,13 @@ class _JasmrVerifyScreenState extends ConsumerState<JasmrVerifyScreen> {
     await _init();
     if (!mounted) return;
     if (ok == true) {
+      JasmrWebBridge.diag(
+        'verify page passed, scheduling refresh (cookieLen=${(JasmrSession.cookie ?? '').length})',
+      );
+      // 等验证页的 WebView 完成退场销毁后再重建后台 WebView，避免 Windows
+      // 上同一时刻销毁/创建共享 WebView2 环境里的实例发生冲突。
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
       _refreshJasmrData();
       SnackBarUtil.showSuccess(context, s.jasmrVerifyPassed);
     }
@@ -79,11 +86,11 @@ class _JasmrVerifyScreenState extends ConsumerState<JasmrVerifyScreen> {
       return;
     }
     final ua = _uaController.text.trim();
+    await JasmrWebBridge.instance.reset();
     await JasmrSession.save(
       cookie: cookie,
       userAgent: ua.isEmpty ? JasmrApiService.browserUserAgent : ua,
     );
-    await JasmrWebBridge.instance.reset();
     if (!mounted) return;
     _refreshJasmrData();
     setState(() {});
@@ -91,8 +98,8 @@ class _JasmrVerifyScreenState extends ConsumerState<JasmrVerifyScreen> {
   }
 
   Future<void> _clear() async {
-    await JasmrSession.clear();
     await JasmrWebBridge.instance.reset();
+    await JasmrSession.clear();
     if (!mounted) return;
     setState(() {});
   }
@@ -321,12 +328,16 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
         }
       } catch (_) {}
 
+      // 先丢弃可能还卡在旧挑战页上的后台 WebView，再保存会话；
+	// 保存会通知各页面自动重试，必须保证重试时看到的是全新的 bridge。
+      await JasmrWebBridge.instance.reset();
       await JasmrSession.save(
         cookie: cookieHeader,
         userAgent: ua ?? JasmrApiService.browserUserAgent,
       );
-      // 丢弃可能还卡在旧挑战页上的后台 WebView，下一次抓取用新会话重建。
-      await JasmrWebBridge.instance.reset();
+      JasmrWebBridge.diag(
+        'verify captured cookieLen=${cookieHeader.length} hasCf=${cookieHeader.contains('cf_clearance=')}',
+      );
       if (!mounted) return;
       _passed = true;
       _timer?.cancel();

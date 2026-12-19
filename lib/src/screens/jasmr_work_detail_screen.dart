@@ -309,12 +309,13 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
+                    final before = JasmrSession.revision.value;
                     await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const JasmrVerifyScreen(),
                       ),
                     );
-                    if (JasmrSession.hasClearance && mounted) {
+                    if (JasmrSession.revision.value != before && mounted) {
                       ref.invalidate(jasmrDetailProvider(widget.workId));
                     }
                   },

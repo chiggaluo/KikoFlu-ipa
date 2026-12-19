@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/jasmr_providers.dart';
+import '../services/jasmr_session.dart';
 import '../widgets/jasmr_works_list.dart';
 import '../../l10n/app_localizations.dart';
 
@@ -29,7 +30,22 @@ class _JasmrSearchViewState extends ConsumerState<JasmrSearchView> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    JasmrSession.revision.addListener(_onSessionChanged);
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final keyword = _controller.text.trim();
+    if (keyword.isNotEmpty) {
+      ref.read(jasmrSearchProvider.notifier).search(keyword);
+    }
+  }
+
+  @override
   void dispose() {
+    JasmrSession.revision.removeListener(_onSessionChanged);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();

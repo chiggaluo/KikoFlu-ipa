@@ -8,7 +8,9 @@ import '../models/work.dart';
 import '../providers/auth_provider.dart';
 import '../providers/jasmr_providers.dart';
 import '../services/jasmr_api_service.dart';
+import '../services/jasmr_session.dart';
 import '../utils/work_cover_prefetch.dart';
+import 'jasmr_verify_screen.dart';
 import 'jasmr_work_detail_screen.dart';
 import 'work_detail_screen.dart';
 
@@ -49,7 +51,21 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
   @override
   void initState() {
     super.initState();
+    JasmrSession.revision.addListener(_onSessionChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadFirstPage());
+  }
+
+  @override
+  void dispose() {
+    JasmrSession.revision.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  /// 用户在设置里通过站点验证后，如果这个搜索页之前因为人机验证失败，
+  /// 自动重新搜一次，不需要用户手动退出或点刷新。
+  void _onSessionChanged() {
+    if (!mounted || _loading || _jasmrError == null) return;
+    _loadFirstPage();
   }
 
   String get _jasmrQuery {
@@ -250,6 +266,13 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
                         _SourceErrorBanner(
                           label: s.sourceJapaneseAsmr,
                           message: _jasmrError!,
+                          trailing: _jasmrError ==
+                                  JasmrApiService.challengeRequiredMessage
+                              ? TextButton(
+                                  onPressed: _openVerify,
+                                  child: Text(s.jasmrVerify),
+                                )
+                              : null,
                         ),
                     ],
                   ),
@@ -317,6 +340,17 @@ class _UnifiedSearchScreenState extends ConsumerState<UnifiedSearchScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openVerify() async {
+    final before = JasmrSession.revision.value;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const JasmrVerifyScreen()),
+    );
+    if (!mounted) return;
+    if (JasmrSession.revision.value != before || _jasmrError != null) {
+      await _loadFirstPage();
+    }
   }
 
   void _openDetail(_UnifiedHit hit) {
@@ -493,8 +527,13 @@ class _SourcePill extends StatelessWidget {
 class _SourceErrorBanner extends StatelessWidget {
   final String label;
   final String message;
+  final Widget? trailing;
 
-  const _SourceErrorBanner({required this.label, required this.message});
+  const _SourceErrorBanner({
+    required this.label,
+    required this.message,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -507,13 +546,20 @@ class _SourceErrorBanner extends StatelessWidget {
         color: theme.colorScheme.errorContainer.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Text(
-        '$label: $message',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onErrorContainer,
-        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$label: $message',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
       ),
     );
   }

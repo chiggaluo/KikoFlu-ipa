@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, File, FileMode, Platform;
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -28,6 +28,23 @@ class JasmrWebBridge {
   static final JasmrWebBridge instance = JasmrWebBridge._();
 
   static const String _entryUrl = 'https://japaneseasmr.com/';
+
+  /// 轻量诊断日志（写入系统临时目录，方便定位 Cloudflare 验证后的抓取问题）。
+  static void diag(String message) {
+    try {
+      final f = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}kikoflu_jasmr_diag.log',
+      );
+      if (f.existsSync() && f.lengthSync() > 256 * 1024) {
+        f.writeAsStringSync('', mode: FileMode.write);
+      }
+      f.writeAsStringSync(
+        '${DateTime.now().toIso8601String()} $message\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (_) {}
+  }
 
   HeadlessInAppWebView? _headless;
   InAppWebViewController? _controller;
@@ -133,6 +150,7 @@ class JasmrWebBridge {
   /// 丢弃可能卡在旧挑战页上的隐藏 WebView，下次抓取会用新会话重新建立。
   Future<void> reset() async {
     _generation++;
+    diag('bridge reset -> generation=$_generation');
     _ready = false;
     _controller = null;
     _starting = null;
@@ -158,6 +176,7 @@ class JasmrWebBridge {
   }
 
   Future<void> _start(int gen) async {
+    diag('bridge _start gen=$gen');
     final sharedEnv = await ensureSharedEnvironment();
     if (gen != _generation) {
       throw StateError('Japanese ASMR bridge was reset');
@@ -213,7 +232,9 @@ class JasmrWebBridge {
         throw StateError('Japanese ASMR bridge was reset');
       }
       _ready = true;
-    } catch (_) {
+      diag('bridge _start gen=$gen ready');
+    } catch (e) {
+      diag('bridge _start gen=$gen failed: $e');
       _ready = false;
       if (identical(_headless, headless)) {
         _controller = null;
@@ -310,9 +331,18 @@ class JasmrWebBridge {
 
   /// 在站内页面上下文执行 fetch，返回响应状态码、最终 URL 和 HTML 文本。
   Future<JasmrFetchedPage> fetch(String url) async {
-    await _ensureStarted();
+    // 刚通过验证、页面切换或后台 WebView 销毁重建的瞬间，隐藏 WebView 偶尔
+    // 启动失败一次；这里重试一次，避免直接回退到普通 HTTP 被 Cloudflare 拒绝。
+    try {
+      await _ensureStarted();
+    } catch (e) {
+      diag('bridge ensureStarted failed, retrying once: $e');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await _ensureStarted();
+    }
     return _serialized(() async {
       var page = await _fetchOnce(url);
+      diag('bridge fetch $url -> ${page.status} len=${page.body.length}');
       if (!_isChallenged(page)) return page;
 
       // 偶尔被 Cloudflare 挑战：等会话生效后重试一次。

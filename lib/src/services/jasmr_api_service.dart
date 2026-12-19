@@ -86,8 +86,28 @@ class JasmrApiService {
   }
 
   /// 关键词搜索。站点搜索路由为 `/search/{keyword}/`；若被拦截则回退到 `?s=`。
+  /// 清理各页面带过来的搜索词：去掉「RJ号:」「声优:」「标签:」等条件前缀，
+/// 否则会拼出 `/search/RJ号: RJ01234567/` 这种查不到东西的地址。
+  String _sanitizeSearchQuery(String raw) {
+    var q = raw.trim();
+    q = q.replaceAll(
+      RegExp(
+        r'(?:RJ\s*(?:号|番号|コード|Code)|关键词|關鍵詞|キーワード|Keyword|声优|聲優|キーワード|CV|Voice\s*Actor|社团|社團|サークル|Circle|标签|標籤|タグ|Tag)\s*[:：]\s*',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    q = q.replaceAll(
+      RegExp(r'(?:排除|除外|Exclude)\s+', caseSensitive: false),
+      ' ',
+    );
+    q = q.replaceAll(RegExp(r'[,，、]+'), ' ');
+    q = q.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return q.isEmpty ? raw.trim() : q;
+  }
+
   Future<JasmrPage> search(String query, {int page = 1}) async {
-    final keyword = query.trim();
+    final keyword = _sanitizeSearchQuery(query);
     if (keyword.isEmpty) return const JasmrPage(works: []);
 
     final encoded = Uri.encodeComponent(keyword);
@@ -97,9 +117,16 @@ class JasmrApiService {
 
     try {
       final result = await fetchPageUrl(path);
-      if (result.works.isNotEmpty || page > 1) return result;
-    } on JasmrApiException {
-      // 回退到 WordPress 原生查询参数。
+      // 站内搜索地址正常返回 200 时，即使结果为 0 条也直接返回；
+      // 之前会再回退到 `/?s=`，而该地址经常被 Cloudflare 返回 403，
+      // 导致「搜不到」被误报成「需要人机验证」。
+      return result;
+    } on JasmrApiException catch (e) {
+      // 已经明确是人机验证/挑战，不要换地址再撞一次。
+      if (e.statusCode == 403 || e.message == challengeRequiredMessage) {
+        rethrow;
+      }
+      // 仅当站内搜索路径本身不可用（如 404）时回退到 WordPress 原生查询参数。
     }
 
     final fallback = page <= 1
@@ -245,29 +272,44 @@ class JasmrApiService {
   /// 桥不可用或请求异常时回退到 Dio（带本地保存的 Cookie / UA）。
   Future<String> _getHtml(String url) async {
     await JasmrSession.ensureLoaded();
-    try {
-      final page = await JasmrWebBridge.instance.fetch(url);
-      if (page.status == 403 ||
-          page.status == 503 ||
-          _isChallengeBody(page.body)) {
-        // 隐藏 WebView 可能已经停在挑战页上，重置掉，等用户重新验证后重建。
-        await JasmrWebBridge.instance.reset();
-        throw JasmrApiException(
-          challengeRequiredMessage,
-          statusCode: page.status == 0 ? 403 : page.status,
+    Object? bridgeError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final page = await JasmrWebBridge.instance.fetch(url);
+        if (page.status == 403 ||
+            page.status == 503 ||
+            _isChallengeBody(page.body)) {
+          // 隐藏 WebView 可能已经停在挑战页上，重置掉，等用户重新验证后重建。
+          JasmrWebBridge.diag(
+            '_getHtml challenge url=$url status=${page.status}',
+          );
+          await JasmrWebBridge.instance.reset();
+          throw JasmrApiException(
+            challengeRequiredMessage,
+            statusCode: page.status == 0 ? 403 : page.status,
+          );
+        }
+        if (page.status < 200 || page.status >= 400) {
+          throw JasmrApiException(
+            'Japanese ASMR 站点请求失败（HTTP ${page.status}）',
+            statusCode: page.status,
+          );
+        }
+        if (page.body.trim().isNotEmpty) return page.body;
+      } on JasmrApiException {
+        rethrow;
+      } catch (e) {
+        bridgeError = e;
+        JasmrWebBridge.diag(
+          '_getHtml bridge error attempt=$attempt url=$url: $e',
         );
+        // 桥启动/取页面偶发失败时，重置后再完整重建一次，而不是立刻
+        // 回退到普通 HTTP（那会拿到 403 并被误报成需要人机验证）。
+        if (attempt == 0) {
+          await JasmrWebBridge.instance.reset();
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+        }
       }
-      if (page.status < 200 || page.status >= 400) {
-        throw JasmrApiException(
-          'Japanese ASMR 站点请求失败（HTTP ${page.status}）',
-          statusCode: page.status,
-        );
-      }
-      if (page.body.trim().isNotEmpty) return page.body;
-    } on JasmrApiException {
-      rethrow;
-    } catch (_) {
-      // WebView 桥不可用（例如缺少 WebView2 运行时）时走下面的 HTTP 回退。
     }
 
     final response = await _dio.get<String>(
@@ -280,7 +322,17 @@ class JasmrApiService {
     );
     final status = response.statusCode ?? 0;
     final body = _bodyAsString(response.data);
+    JasmrWebBridge.diag(
+      '_getHtml dio fallback url=$url status=$status bridgeError=$bridgeError',
+    );
     if (status == 403 || status == 503 || _isChallengeBody(body)) {
+      if (bridgeError != null) {
+        // 桥本身出错没能完成页面抓取，不要误导用户以为是人机验证过期。
+        throw JasmrApiException(
+          'Japanese ASMR 页面加载失败，请稍后重试。',
+          statusCode: status,
+        );
+      }
       throw JasmrApiException(challengeRequiredMessage, statusCode: status);
     }
     if (status < 200 || status >= 400) {

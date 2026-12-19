@@ -184,10 +184,13 @@ class JasmrWorksListView extends StatelessWidget {
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () async {
+                final before = JasmrSession.revision.value;
                 await Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const JasmrVerifyScreen()),
                 );
-                if (JasmrSession.hasClearance) {
+                // Windows 上导出 Cookie 看不到 HttpOnly 的 cf_clearance，
+                // 不能靠 hasClearance 判断；只要会话被保存/刷新过就重试。
+                if (JasmrSession.revision.value != before) {
                   retry();
                 }
               },
