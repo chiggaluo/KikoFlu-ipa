@@ -729,90 +729,109 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
               ],
             ),
           ),
-          SizedBox(
-            height: 168,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _localItems.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final row = _localItems[index];
-                final refId = '${row['ref_id']}';
-                final title = '${row['title'] ?? refId}';
-                final cover = row['cover_url'] as String?;
-                return SizedBox(
-                  width: 116,
-                  child: InkWell(
+          for (final row in _localItems)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Builder(
+                builder: (context) {
+                  final refId = '${row['ref_id']}';
+                  final title = '${row['title'] ?? refId}';
+                  final cover = row['cover_url'] as String?;
+                  return Material(
+                    color: theme.colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () async {
-                      final work = JasmrWork.fromJsonString(
-                        row['payload'] as String?,
-                      );
-                      if (work != null) {
-                        // 歌单里保存的是完整作品数据（含音频地址），先写回本地缓存，
-                        // 详情页优先命中缓存，不再因为摘要覆盖或联网失败变成不可播放。
-                        try {
-                          await JasmrDatabase.instance.upsertWork(work);
-                        } catch (_) {}
-                      }
-                      if (!context.mounted) return;
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => JasmrWorkDetailScreen(
-                            workId: refId,
-                            initialWork: work,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () async {
+                        final work = JasmrWork.fromJsonString(
+                          row['payload'] as String?,
+                        );
+                        if (work != null) {
+                          // 歌单里保存的是完整作品数据（含音频地址），先写回本地缓存，
+                          // 详情页优先命中缓存，不再因为摘要覆盖或联网失败变成不可播放。
+                          try {
+                            await JasmrDatabase.instance.upsertWork(work);
+                          } catch (_) {}
+                        }
+                        if (!context.mounted) return;
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => JasmrWorkDetailScreen(
+                              workId: refId,
+                              initialWork: work,
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                    onLongPress: () => _removeLocalItem(row),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            width: 116,
-                            height: 116,
-                            child: cover != null && cover.isNotEmpty
-                                ? CachedNetworkImage(
-                                    imageUrl: cover,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, __) => Container(
-                                      color: theme
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                    ),
-                                    errorWidget: (_, __, ___) => Container(
-                                      color: theme
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                      child: const Icon(Icons.music_note),
-                                    ),
-                                  )
-                                : Container(
-                                    color: theme
-                                        .colorScheme
-                                        .surfaceContainerHighest,
-                                    child: const Icon(Icons.music_note),
+                        );
+                      },
+                      onLongPress: () => _removeLocalItem(row),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 64,
+                                height: 64,
+                                child: cover != null && cover.isNotEmpty
+                                    ? CachedNetworkImage(
+                                        imageUrl: cover,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => Container(
+                                          color: theme
+                                              .colorScheme
+                                              .surfaceContainerHighest,
+                                        ),
+                                        errorWidget: (_, __, ___) => Container(
+                                          color: theme
+                                              .colorScheme
+                                              .surfaceContainerHighest,
+                                          child: const Icon(Icons.music_note),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: theme
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                        child: const Icon(Icons.music_note),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium,
                                   ),
-                          ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    refId,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.chevron_right,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
           const SizedBox(height: 8),
         ],
       ),
