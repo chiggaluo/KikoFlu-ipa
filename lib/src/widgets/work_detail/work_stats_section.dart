@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../models/work.dart';
 import '../../utils/string_utils.dart';
+import '../user_star_rating.dart';
 
 class WorkStatsSection extends StatelessWidget {
   const WorkStatsSection({
@@ -117,8 +118,8 @@ class WorkStatsSection extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(
-          horizontal: 8,
-          vertical: 4,
+          horizontal: 10,
+          vertical: 6,
         ),
         decoration: BoxDecoration(
           color: colorScheme.primaryContainer,
@@ -130,22 +131,22 @@ class WorkStatsSection extends StatelessWidget {
             Icon(
               Icons.person,
               color: colorScheme.onPrimaryContainer,
-              size: 14,
+              size: 16,
             ),
-            const SizedBox(width: 4),
-            const Icon(
-              Icons.star,
-              color: Colors.amber,
-              size: 14,
-            ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 6),
             Text(
-              '$currentRating',
+              '${S.of(context).ratingLabel}: $currentRating',
               style: TextStyle(
                 color: colorScheme.onPrimaryContainer,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
+            ),
+            const SizedBox(width: 6),
+            UserStarRating(
+              rating: currentRating ?? 0,
+              size: 18,
+              showLabel: true,
             ),
           ],
         ),

@@ -20,6 +20,7 @@ import '../widgets/rating_detail_popup.dart';
 import '../services/translation_service.dart';
 import '../widgets/download_fab.dart';
 import '../providers/work_detail_display_provider.dart';
+import '../providers/local_marks_provider.dart';
 import '../widgets/work_detail/tag_vote_dialog.dart';
 import '../widgets/work_detail/add_tag_dialog.dart';
 import '../widgets/work_detail/recommendation_section.dart';
@@ -84,9 +85,10 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // 初始化收藏状态（从传入的work中获取）
-    _currentProgress = widget.work.progress;
-    _currentRating = widget.work.userRating;
+    // 初始化收藏状态（从传入的work及本地缓存标记中获取）
+    final localMark = _findLocalMark(ref.read(localMarksProvider), widget.work.id);
+    _currentProgress = widget.work.progress ?? localMark?.state;
+    _currentRating = widget.work.userRating ?? localMark?.rating;
     _loadWorkDetail();
     // Hero 动画结束后开始预加载高清图
     Future.delayed(const Duration(milliseconds: 400), () {
@@ -352,10 +354,21 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
       if (mounted) {
         setState(() {
           _detailedWork = detailedWork;
-          // 更新收藏状态（从API响应中获取最新状态）
-          _currentProgress = detailedWork.progress;
-          _currentRating = detailedWork.userRating;
+          // 更新收藏状态（从API响应中获取最新状态；接口未返回时保留已有值）
+          _currentProgress = detailedWork.progress ?? _currentProgress;
+          _currentRating = detailedWork.userRating ?? _currentRating;
         });
+        // 把服务端的评分/状态同步一份到本地，供歌单列表离线显示和筛选。
+        if (detailedWork.userRating != null ||
+            detailedWork.progress != null) {
+          ref
+              .read(localMarksProvider.notifier)
+              .setAsmrMark(
+                detailedWork,
+                state: detailedWork.progress ?? _currentProgress,
+                rating: detailedWork.userRating ?? _currentRating,
+              );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -433,6 +446,14 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
               _currentRating = newRating;
               _isUpdatingProgress = false;
             });
+            // 同步写入本地标记，歌单卡片与筛选立即反映新的星数。
+            ref
+                .read(localMarksProvider.notifier)
+                .setAsmrMark(
+                  widget.work,
+                  state: newProgress,
+                  rating: newRating,
+                );
           }
         },
       );
@@ -466,6 +487,11 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     // 根据主题亮度设置状态栏图标颜色
     final brightness = Theme.of(context).brightness;
     final systemOverlayStyle = transparentSystemBarsForBrightness(brightness);
+    final localMarkForBar = _findLocalMark(
+      ref.watch(localMarksProvider),
+      widget.work.id,
+    );
+    final effectiveProgress = _currentProgress ?? localMarkForBar?.state;
 
     return GlobalAudioPlayerWrapper(
       suppressLiquidGlassMiniPlayer:
@@ -498,7 +524,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
               tooltip: S.of(context).download,
             ),
             WorkProgressActionButton(
-              progress: _currentProgress,
+              progress: effectiveProgress,
               isLoading: _isUpdatingProgress,
               onPressed: _showProgressDialog,
             ),
@@ -507,6 +533,14 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
         body: _buildBody(),
       ),
     );
+  }
+
+  LocalMarkEntry? _findLocalMark(LocalMarksState state, int workId) {
+    final id = '$workId';
+    for (final entry in state.entries) {
+      if (entry.isAsmr && entry.refId == id) return entry;
+    }
+    return null;
   }
 
   Widget _buildBody() {
@@ -521,6 +555,11 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     final effectiveHeroTag = widget.heroTag ?? 'work_cover_${widget.work.id}';
     final coverUrl = work.getCoverImageUrl(host, token: token);
     final displaySettings = ref.watch(workDetailDisplayProvider);
+    final localMark = _findLocalMark(
+      ref.watch(localMarksProvider),
+      widget.work.id,
+    );
+    final effectiveRating = _currentRating ?? localMark?.rating;
     final showSubtitleBadge =
         displaySettings.showSubtitleTag && work.hasSubtitle == true;
 
@@ -564,7 +603,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
               final displaySettings = ref.watch(workDetailDisplayProvider);
               return WorkStatsSection(
                 work: work,
-                currentRating: _currentRating,
+                currentRating: effectiveRating,
                 showRating: displaySettings.showRating,
                 showPrice: displaySettings.showPrice,
                 showDuration: displaySettings.showDuration,

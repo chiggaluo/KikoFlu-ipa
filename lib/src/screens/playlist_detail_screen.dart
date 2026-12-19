@@ -7,6 +7,9 @@ import '../providers/playlist_detail_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/jasmr_providers.dart';
 import '../providers/playlist_display_provider.dart';
+import '../providers/local_marks_provider.dart';
+import '../widgets/user_star_rating.dart';
+import '../widgets/review_progress_dialog.dart';
 import '../providers/work_card_display_provider.dart';
 import '../models/playlist.dart';
 import '../models/work.dart';
@@ -50,13 +53,83 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _isRandomStarting = false;
   List<Map<String, Object?>> _localItems = const [];
+  Map<String, JasmrUserState?> _localStates = const {};
+  int? _ratingFilter; // null=全部，1~5=精确星数
+  bool _loadingAllWorks = false;
+  bool _allWorksLoaded = false;
 
   Future<void> _loadLocalItems() async {
-    final rows = await JasmrDatabase.instance.getPlaylistItems(
-      widget.playlistId,
-    );
+    final db = JasmrDatabase.instance;
+    final rows = await db.getPlaylistItems(widget.playlistId);
+    final states = <String, JasmrUserState?>{};
+    for (final row in rows) {
+      final refId = '${row['ref_id']}';
+      try {
+        states[refId] = await db.getUserState(refId);
+      } catch (_) {
+        states[refId] = null;
+      }
+    }
     if (!mounted) return;
-    setState(() => _localItems = rows);
+    setState(() {
+      _localItems = rows;
+      _localStates = states;
+    });
+  }
+
+  LocalMarkEntry? _findAsmrMark(LocalMarksState marks, int workId) {
+    final id = '$workId';
+    for (final entry in marks.entries) {
+      if (entry.isAsmr && entry.refId == id) return entry;
+    }
+    return null;
+  }
+
+  Work _enrichWork(Work work, LocalMarksState marks) {
+    final entry = _findAsmrMark(marks, work.id);
+    final localRating = entry?.rating;
+    final rating = (localRating != null && localRating > 0)
+        ? localRating
+        : ((work.userRating != null && work.userRating! > 0)
+              ? work.userRating
+              : null);
+    final progress = (entry?.state != null && entry!.state!.isNotEmpty)
+        ? entry.state
+        : work.progress;
+    if (rating == work.userRating && progress == work.progress) return work;
+    return work.copyWith(
+      userRating: rating,
+      progress: progress,
+    );
+  }
+
+  Future<void> _selectRatingFilter(int? value, PlaylistDetailNotifier notifier) async {
+    if (_ratingFilter == value) return;
+    setState(() => _ratingFilter = value);
+    if (value != null) {
+      await _ensureAllWorksLoaded(notifier, force: false);
+    }
+  }
+
+  Future<void> _ensureAllWorksLoaded(
+    PlaylistDetailNotifier notifier, {
+    bool force = false,
+  }) async {
+    final current = ref.read(playlistDetailProvider(widget.playlistId));
+    if (!force && _allWorksLoaded) return;
+    if (current.totalCount <= current.works.length && current.totalCount > 0) {
+      _allWorksLoaded = true;
+      return;
+    }
+    if (current.totalCount <= 0 && !current.hasMore) return;
+    if (_loadingAllWorks) return;
+    setState(() => _loadingAllWorks = true);
+    await notifier.loadAllWorks();
+    if (!mounted) return;
+    setState(() {
+      _loadingAllWorks = false;
+      _allWorksLoaded = true;
+    });
   }
 
   @override
@@ -601,9 +674,32 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         : 1;
     final contentPadding = isMasonry ? spacing : 8.0;
 
+    ref.listen<int>(jasmrLocalRevisionProvider, (previous, next) {
+      _loadLocalItems();
+    });
+
+    final localMarks = ref.watch(localMarksProvider);
+    final enrichedWorks = state.works
+        .map((work) => _enrichWork(work, localMarks))
+        .toList();
+    final filteredWorks = _ratingFilter == null
+        ? enrichedWorks
+        : enrichedWorks.where((work) {
+            final rating = work.userRating;
+            if (rating == null || rating <= 0) return false;
+            return rating == _ratingFilter;
+          }).toList();
+    final filteredLocalItems = _ratingFilter == null
+        ? _localItems
+        : _localItems.where((row) {
+            final st = _localStates['${row['ref_id']}'];
+            final rating = st?.rating;
+            return rating != null && rating == _ratingFilter;
+          }).toList();
+
     return VirtualizedSliverCollection(
       controller: _scrollController,
-      items: state.works,
+      items: filteredWorks,
       itemId: (work) => work.id,
       layout: isMasonry
           ? VirtualizedCollectionLayout.masonry
@@ -620,7 +716,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
             auth.userName,
             isMasonry: isMasonry,
           ),
-        if (_localItems.isNotEmpty) _buildLocalItemsSection(),
+        if (state.metadata != null || _localItems.isNotEmpty)
+          _buildRatingFilterBar(notifier),
+        if (filteredLocalItems.isNotEmpty)
+          _buildLocalItemsSection(filteredLocalItems),
       ],
       isInitialLoading:
           state.isLoading && state.works.isEmpty && state.metadata == null,
@@ -629,7 +728,13 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       hasMore: state.hasMore,
       error: null,
       loadMoreError: null,
-      onRefresh: notifier.refresh,
+      onRefresh: () async {
+        _allWorksLoaded = false;
+        await notifier.refresh();
+        if (_ratingFilter != null && mounted) {
+          await _ensureAllWorksLoaded(notifier, force: true);
+        }
+      },
       pagination: VirtualizedPagination(
         currentPage: state.currentPage,
         pageSize: state.pageSize,
@@ -703,7 +808,85 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   }
 
   /// 只在本地保存的条目（Japanese ASMR 等无法写回服务器来源的作品）。
-  Widget _buildLocalItemsSection() {
+  /// 按用户自己的星数筛选：全部 / 5★ / 4★ / 3★ / 2★ / 1★（精确匹配）。
+  Widget _buildRatingFilterBar(PlaylistDetailNotifier notifier) {
+    final s = S.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    Widget chip({
+      required int? value,
+      required Widget label,
+    }) {
+      final selected = _ratingFilter == value;
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          label: label,
+          selected: selected,
+          onSelected: (_) => _selectRatingFilter(value, notifier),
+        ),
+      );
+    }
+
+    return SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Row(
+              children: [
+                Icon(Icons.star_rounded, size: 18, color: colorScheme.primary),
+                const SizedBox(width: 4),
+                Text(
+                  '${s.ratingLabel} (${s.all})',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (_loadingAllWorks) ...[
+                  const SizedBox(width: 8),
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Row(
+              children: [
+                chip(value: null, label: Text(s.all)),
+                for (final star in const [5, 4, 3, 2, 1])
+                  chip(
+                    value: star,
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('$star'),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.star_rounded,
+                          size: 16,
+                          color: Color(0xFFFFB300),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocalItemsSection(List<Map<String, Object?>> items) {
     final theme = Theme.of(context);
     final s = S.of(context);
     // 注意：这个列表被放进 VirtualizedSliverCollection 的 sliversBefore，
@@ -723,13 +906,13 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '${s.jasmrLibrary} · ${_localItems.length}',
+                  '${s.jasmrLibrary} · ${items.length}',
                   style: theme.textTheme.titleSmall,
                 ),
               ],
             ),
           ),
-          for (final row in _localItems)
+          for (final row in items)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Builder(
@@ -737,6 +920,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   final refId = '${row['ref_id']}';
                   final title = '${row['title'] ?? refId}';
                   final cover = row['cover_url'] as String?;
+                  final userState = _localStates[refId];
+                  final rating = userState?.rating;
+                  final progress = userState?.progress;
+                  final category = userState?.category;
                   return Material(
                     color: theme.colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
@@ -810,12 +997,47 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                                     style: theme.textTheme.bodyMedium,
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
-                                    refId,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        refId,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: theme.colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      if (progress != null &&
+                                          progress.isNotEmpty) ...[
+                                        const SizedBox(width: 6),
+                                        _miniChip(
+                                          theme,
+                                          ReviewProgressDialog.getProgressLabel(
+                                            progress,
+                                            context,
+                                          ),
+                                          primary: true,
+                                        ),
+                                      ],
+                                      if (category != null &&
+                                          category.isNotEmpty) ...[
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: _miniChip(
+                                            theme,
+                                            category,
+                                            primary: false,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
+                                  if (rating != null && rating > 0) ...[
+                                    const SizedBox(height: 4),
+                                    UserStarRating(
+                                      rating: rating,
+                                      size: 17,
+                                      showLabel: true,
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -834,6 +1056,28 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
             ),
           const SizedBox(height: 8),
         ],
+      ),
+    );
+  }
+
+  Widget _miniChip(ThemeData theme, String text, {required bool primary}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: primary
+            ? theme.colorScheme.primaryContainer
+            : theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: primary
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSecondaryContainer,
+        ),
       ),
     );
   }
@@ -1032,37 +1276,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       if (work.userRating != null && work.userRating! > 0)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: 8,
+                            vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
+                            color: colorScheme.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.person,
-                                color: colorScheme.onPrimaryContainer,
-                                size: 12,
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.star,
-                                size: 12,
-                                color: Colors.amber[700],
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                '${work.userRating}',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
+                          child: UserStarRating(
+                            rating: work.userRating!,
+                            size: 16,
+                            showLabel: true,
                           ),
                         ),
                     ],

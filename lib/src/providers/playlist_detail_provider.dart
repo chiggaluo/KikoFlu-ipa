@@ -193,6 +193,73 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
     await _loadPage(page: 1, includeMetadata: true, supersede: true);
   }
 
+  /// 一次性拉取整个播放列表的全部作品（供按星数筛选使用，避免只筛选当前页）。
+  Future<void> loadAllWorks() async {
+    final token = _requestGate.begin(supersede: true);
+    if (token == null) return;
+
+    state = state.copyWith(
+      isLoading: false,
+      isRefreshing: true,
+      isLoadingMore: false,
+      error: null,
+      loadMoreError: null,
+    );
+
+    try {
+      const fetchPageSize = 50;
+      final allWorks = <Work>[];
+      var page = 1;
+      var totalCount = 0;
+      while (true) {
+        final response = await _apiService.getPlaylistWorks(
+          playlistId: playlistId,
+          page: page,
+          pageSize: fetchPageSize,
+        );
+        if (!_requestGate.isCurrent(token)) return;
+        final pageWorks = (response['works'] as List? ?? [])
+            .map((json) => Work.fromJson(json as Map<String, dynamic>))
+            .toList();
+        allWorks.addAll(pageWorks);
+        final pagination = response['pagination'] as Map<String, dynamic>?;
+        totalCount = (pagination?['totalCount'] as int?) ?? allWorks.length;
+        if (pageWorks.isEmpty || allWorks.length >= totalCount) break;
+        page++;
+        if (page > 500) break;
+      }
+
+      final merged = mergePagedItems<Work, int>(
+        existing: const [],
+        incoming: allWorks,
+        idOf: (work) => work.id,
+        replace: true,
+      );
+      state = state.copyWith(
+        works: merged,
+        isLoading: false,
+        isRefreshing: false,
+        isLoadingMore: false,
+        currentPage: 1,
+        totalCount: totalCount,
+        hasMore: false,
+        error: null,
+        loadMoreError: null,
+      );
+    } catch (e) {
+      if (!_requestGate.isCurrent(token)) return;
+      state = state.copyWith(
+        isLoading: false,
+        isRefreshing: false,
+        isLoadingMore: false,
+        error: state.metadata == null ? e.toString() : null,
+        loadMoreError: null,
+      );
+    } finally {
+      _requestGate.complete(token);
+    }
+  }
+
   /// 从整个播放列表中随机获取一个作品。
   ///
   /// 优先根据总数直接请求随机页，避免为了随机播放而逐页拉取全部作品；

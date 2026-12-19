@@ -13,6 +13,7 @@ import '../utils/chapter_time.dart';
 import '../utils/snackbar_util.dart';
 import '../widgets/add_local_to_playlist_dialog.dart';
 import '../widgets/jasmr_bookmark_manager.dart';
+import '../widgets/user_star_rating.dart';
 import '../widgets/review_progress_dialog.dart';
 import '../../l10n/app_localizations.dart';
 import 'audio_player_screen.dart';
@@ -559,16 +560,13 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
   }
 
   Widget _stars(ThemeData theme, int rating) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(
-        5,
-        (index) => Icon(
-          index < rating ? Icons.star : Icons.star_border,
-          size: 16,
-          color: Colors.amber,
-        ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
       ),
+      child: UserStarRating(rating: rating, size: 20, showLabel: true),
     );
   }
 }

@@ -4,6 +4,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../models/work.dart';
 import '../providers/auth_provider.dart';
 import '../providers/work_card_display_provider.dart';
+import '../providers/local_marks_provider.dart';
+import 'user_star_rating.dart';
 import '../providers/subtitle_library_provider.dart';
 import '../services/storage_service.dart';
 import '../screens/work_detail_screen.dart';
@@ -91,11 +93,19 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
       onChanged: (newProgress, newRating) {
         // 更新本地状态
         if (mounted) {
-          setState(() {
-            _progress = newProgress;
-            _rating = newRating;
-          });
-        }
+            setState(() {
+              _progress = newProgress;
+              _rating = newRating;
+            });
+          }
+          // 同步写入本地标记，歌单/列表卡片无需等下一次同步即可显示最新星数。
+          ref
+              .read(localMarksProvider.notifier)
+              .setAsmrMark(
+                widget.work,
+                state: newProgress,
+                rating: newRating,
+              );
       },
     );
 
@@ -228,6 +238,12 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
               child: Stack(
                 children: [
                   _buildCoverImage(context, host, token),
+                  if (_effectiveUserRating > 0)
+                    Positioned(
+                      bottom: 4,
+                      right: 4,
+                      child: _buildUserRatingBadge(context),
+                    ),
                   // 字幕标签 (左下角)
                   if (displaySettings.showSubtitleTag &&
                       (widget.work.hasSubtitle == true || hasLocalSubtitle))
@@ -369,6 +385,12 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
               child: Stack(
                 children: [
                   _buildCoverImage(context, host, token),
+                  if (_effectiveUserRating > 0)
+                    Positioned(
+                      bottom: 6,
+                      right: 6,
+                      child: _buildUserRatingBadge(context),
+                    ),
                   Positioned(
                     top: 6,
                     left: 6,
@@ -568,9 +590,19 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                         width: coverWidth,
                         child: AspectRatio(
                           aspectRatio: isLandscape ? 1.55 : 1.4,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: _buildCoverImage(context, host, token),
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: _buildCoverImage(context, host, token),
+                              ),
+                              if (_effectiveUserRating > 0)
+                                Positioned(
+                                  bottom: 4,
+                                  right: 4,
+                                  child: _buildUserRatingBadge(context),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -805,6 +837,20 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
           _buildTagsWrap(context, fontSize: tagFontSize),
         ],
       ],
+    );
+  }
+
+  int get _effectiveUserRating =>
+      _rating ?? widget.work.userRating ?? 0;
+
+  Widget _buildUserRatingBadge(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.62),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: UserStarRating(rating: _effectiveUserRating, size: 11),
     );
   }
 
