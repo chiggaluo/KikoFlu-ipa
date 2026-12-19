@@ -263,6 +263,8 @@
   "playlistTitle": "Плейлист",
   "noAudioPlaying": "Нет воспроизводимого аудио",
   "playbackSpeed": "Скорость воспроизведения",
+  "globalPlaybackSpeed": "Глобальная скорость воспроизведения",
+  "globalPlaybackSpeedDesc": "Сохраняет эту скорость для всех произведений до её изменения",
   "backward10s": "Назад 10 сек",
   "forward10s": "Вперёд 10 сек",
   "sleepTimer": "Таймер сна",

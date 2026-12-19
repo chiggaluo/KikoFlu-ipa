@@ -1075,6 +1075,58 @@ final audioGainSettingsProvider =
   return AudioGainSettingsNotifier();
 });
 
+/// 全局播放速度：设定后对所有作品生效，切换作品和重启应用都会保持，
+/// 直到用户再次修改为止。
+class GlobalPlaybackSpeedNotifier extends StateNotifier<double> {
+  static const String preferenceKey = 'global_playback_speed';
+  static const double minSpeed = 0.25;
+  static const double maxSpeed = 2.5;
+  static const double step = 0.25;
+  static const double defaultSpeed = 1.0;
+
+  bool _changedLocally = false;
+
+  GlobalPlaybackSpeedNotifier() : super(defaultSpeed) {
+    _loadPreference();
+  }
+
+  static double normalize(double value) {
+    final clamped = value.clamp(minSpeed, maxSpeed).toDouble();
+    return (clamped / step).round() * step;
+  }
+
+  Future<void> _loadPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || _changedLocally) return;
+      state = normalize(prefs.getDouble(preferenceKey) ?? defaultSpeed);
+    } catch (_) {
+      if (!mounted || _changedLocally) return;
+      state = defaultSpeed;
+    }
+  }
+
+  Future<void> setSpeed(double speed) async {
+    _changedLocally = true;
+    final normalized = normalize(speed);
+    if (state == normalized) return;
+    state = normalized;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(preferenceKey, normalized);
+    } catch (_) {
+      // Keep the in-memory setting when persistence is unavailable.
+    }
+  }
+
+  Future<void> resetToDefault() => setSpeed(defaultSpeed);
+}
+
+final globalPlaybackSpeedProvider =
+    StateNotifierProvider<GlobalPlaybackSpeedNotifier, double>((ref) {
+  return GlobalPlaybackSpeedNotifier();
+});
+
 /// 分页大小设置
 class PageSizeNotifier extends StateNotifier<int> {
   static const String _preferenceKey = 'page_size_preference';

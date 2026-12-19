@@ -529,6 +529,7 @@ class PreferencesScreen extends ConsumerWidget {
                     ),
                 onTap: () => _showPreloadThresholdDialog(context),
               ),
+              _GlobalPlaybackSpeedTile(ref: ref),
               if (_supportsAudioGain(Theme.of(context).platform))
                 _AudioGainSettingsTile(ref: ref),
               SettingsSwitchTile(
@@ -601,6 +602,66 @@ class PreferencesScreen extends ConsumerWidget {
         platform == TargetPlatform.windows ||
         platform == TargetPlatform.linux ||
         platform == TargetPlatform.macOS;
+  }
+}
+
+class _GlobalPlaybackSpeedTile extends StatelessWidget {
+  const _GlobalPlaybackSpeedTile({required this.ref});
+
+  final WidgetRef ref;
+
+  String _valueLabel(double speed) {
+    var text = speed.toStringAsFixed(2);
+    if (text.contains('.')) {
+      text = text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    }
+    return '${text}x';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final speed = ref.watch(globalPlaybackSpeedProvider);
+    final notifier = ref.read(globalPlaybackSpeedProvider.notifier);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        ListTile(
+          leading: Icon(Icons.speed, color: colorScheme.primary),
+          title: Text(S.of(context).globalPlaybackSpeed),
+          subtitle: Text(S.of(context).globalPlaybackSpeedDesc),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: speed,
+                  min: GlobalPlaybackSpeedNotifier.minSpeed,
+                  max: GlobalPlaybackSpeedNotifier.maxSpeed,
+                  divisions:
+                      ((GlobalPlaybackSpeedNotifier.maxSpeed -
+                                  GlobalPlaybackSpeedNotifier.minSpeed) /
+                              GlobalPlaybackSpeedNotifier.step)
+                          .round(),
+                  label: _valueLabel(speed),
+                  onChanged: notifier.setSpeed,
+                ),
+              ),
+              SizedBox(
+                width: 48,
+                child: Text(
+                  _valueLabel(speed),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

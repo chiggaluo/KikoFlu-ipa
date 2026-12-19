@@ -753,6 +753,12 @@ class SZh extends S {
   String get playbackSpeed => '播放速度';
 
   @override
+  String get globalPlaybackSpeed => '全局播放速度';
+
+  @override
+  String get globalPlaybackSpeedDesc => '设定后所有作品都保持这个速度，切换作品或重启应用也不会变';
+
+  @override
   String get backward10s => '后退10秒';
 
   @override
@@ -4637,6 +4643,12 @@ class SZhHant extends SZh {
 
   @override
   String get playbackSpeed => '播放速度';
+
+  @override
+  String get globalPlaybackSpeed => '全域播放速度';
+
+  @override
+  String get globalPlaybackSpeedDesc => '設定後所有作品都保持這個速度，切換作品或重新啟動應用也不會變';
 
   @override
   String get backward10s => '後退10秒';

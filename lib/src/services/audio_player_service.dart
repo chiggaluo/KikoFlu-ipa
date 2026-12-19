@@ -214,6 +214,10 @@ class AudioPlayerService {
     }
 
     _setupPlayerListeners();
+    _serviceReady = true;
+    try {
+      await setSpeed(_playbackSpeed);
+    } catch (_) {}
   }
 
   /// 更新音频会话配置（直通/独占模式）
@@ -588,6 +592,16 @@ class AudioPlayerService {
         if (request != _loadGeneration) return;
         unawaited(_hapticsService.prepareForTrack(track));
         _log.captureOutput('[Audio] 流式播放: $streamUrl');
+      }
+
+      // 新音源加载后重新应用全局播放速度：部分平台的播放器在切换音源时
+      // 会把速率重置回 1.0，导致上一首设置的倍速丢失。
+      if (request == _loadGeneration) {
+        try {
+          await _player.setSpeed(_playbackSpeed);
+        } catch (error) {
+          _log.captureOutput('[Audio] 应用全局播放速度失败: $error');
+        }
       }
 
       // 换曲目后强制从 0 开始。mpv 在部分来源（HLS/m3u8、本地代理流）上会沿用
@@ -1349,8 +1363,16 @@ class AudioPlayerService {
     await _player.setVolume(effectiveVolume);
   }
 
+  double _playbackSpeed = 1.0;
+  bool _serviceReady = false;
+
+  double getSpeed() => _playbackSpeed;
+
   Future<void> setSpeed(double speed) async {
-    await _player.setSpeed(speed.clamp(0.5, 2.0));
+    _playbackSpeed = speed.clamp(0.25, 2.5).toDouble();
+    if (_serviceReady) {
+      await _player.setSpeed(_playbackSpeed);
+    }
   }
 
   // Privacy mode settings

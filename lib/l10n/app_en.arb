@@ -359,6 +359,8 @@
   "playlistTitle": "Playlist",
   "noAudioPlaying": "No audio playing",
   "playbackSpeed": "Playback Speed",
+  "globalPlaybackSpeed": "Global Playback Speed",
+  "globalPlaybackSpeedDesc": "Keeps this speed for all works until you change it",
   "backward10s": "Backward 10s",
   "forward10s": "Forward 10s",
   "sleepTimer": "Sleep Timer",

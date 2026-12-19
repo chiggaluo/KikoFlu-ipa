@@ -778,6 +778,13 @@ class SRu extends S {
   String get playbackSpeed => 'Скорость воспроизведения';
 
   @override
+  String get globalPlaybackSpeed => 'Глобальная скорость воспроизведения';
+
+  @override
+  String get globalPlaybackSpeedDesc =>
+      'Сохраняет эту скорость для всех произведений до её изменения';
+
+  @override
   String get backward10s => 'Назад 10 сек';
 
   @override

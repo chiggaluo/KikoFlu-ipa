@@ -758,6 +758,12 @@ class SJa extends S {
   String get playbackSpeed => '再生速度';
 
   @override
+  String get globalPlaybackSpeed => '全体の再生速度';
+
+  @override
+  String get globalPlaybackSpeedDesc => '変更するまで、すべての作品でこの再生速度を維持します';
+
+  @override
   String get backward10s => '10秒戻る';
 
   @override

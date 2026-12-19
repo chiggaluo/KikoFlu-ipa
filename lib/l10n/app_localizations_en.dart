@@ -774,6 +774,13 @@ class SEn extends S {
   String get playbackSpeed => 'Playback Speed';
 
   @override
+  String get globalPlaybackSpeed => 'Global Playback Speed';
+
+  @override
+  String get globalPlaybackSpeedDesc =>
+      'Keeps this speed for all works until you change it';
+
+  @override
   String get backward10s => 'Backward 10s';
 
   @override

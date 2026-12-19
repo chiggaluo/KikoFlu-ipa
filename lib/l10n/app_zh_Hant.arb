@@ -263,6 +263,8 @@
   "playlistTitle": "播放清單",
   "noAudioPlaying": "沒有正在播放的音訊",
   "playbackSpeed": "播放速度",
+  "globalPlaybackSpeed": "全域播放速度",
+  "globalPlaybackSpeedDesc": "設定後所有作品都保持這個速度，切換作品或重新啟動應用也不會變",
   "backward10s": "後退10秒",
   "forward10s": "前進10秒",
   "sleepTimer": "定時停止",

@@ -263,6 +263,8 @@
   "playlistTitle": "プレイリスト",
   "noAudioPlaying": "再生中の音声がありません",
   "playbackSpeed": "再生速度",
+  "globalPlaybackSpeed": "全体の再生速度",
+  "globalPlaybackSpeedDesc": "変更するまで、すべての作品でこの再生速度を維持します",
   "backward10s": "10秒戻る",
   "forward10s": "10秒進む",
   "sleepTimer": "スリープタイマー",

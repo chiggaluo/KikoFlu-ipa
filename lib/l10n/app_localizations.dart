@@ -1494,6 +1494,18 @@ abstract class S {
   /// **'Playback Speed'**
   String get playbackSpeed;
 
+  /// No description provided for @globalPlaybackSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Global Playback Speed'**
+  String get globalPlaybackSpeed;
+
+  /// No description provided for @globalPlaybackSpeedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps this speed for all works until you change it'**
+  String get globalPlaybackSpeedDesc;
+
   /// No description provided for @backward10s.
   ///
   /// In en, this message translates to:

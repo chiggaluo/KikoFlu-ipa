@@ -169,6 +169,17 @@ class AudioPlayerController extends StateNotifier<AudioPlayerState> {
         }
       },
     );
+
+    // 全局播放速度变化时立即同步到播放器与界面状态。
+    _ref.listen<double>(
+      globalPlaybackSpeedProvider,
+      (previous, next) {
+        if (previous != next || state.speed != next) {
+          _service.setSpeed(next);
+          state = state.copyWith(speed: next);
+        }
+      },
+    );
   }
 
   Future<void> initialize() async {
@@ -180,6 +191,11 @@ class AudioPlayerController extends StateNotifier<AudioPlayerState> {
     }
 
     await _service.initialize();
+
+    // 初始化时应用全局播放速度。
+    final globalSpeed = _ref.read(globalPlaybackSpeedProvider);
+    await _service.setSpeed(globalSpeed);
+    state = state.copyWith(speed: globalSpeed);
 
     // 初始化时应用当前的防社死设置
     final privacySettings = _ref.read(privacyModeSettingsProvider);
@@ -382,8 +398,15 @@ class AudioPlayerController extends StateNotifier<AudioPlayerState> {
   }
 
   Future<void> setSpeed(double speed) async {
-    await _service.setSpeed(speed);
-    state = state.copyWith(speed: speed);
+    final normalized = GlobalPlaybackSpeedNotifier.normalize(speed);
+    // 写入全局设置（持久化），所有作品都会沿用这个速度。
+    await _ref
+        .read(globalPlaybackSpeedProvider.notifier)
+        .setSpeed(normalized);
+    await _service.setSpeed(normalized);
+    if (mounted) {
+      state = state.copyWith(speed: normalized);
+    }
   }
 
   // Getters to expose service state
