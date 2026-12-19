@@ -184,8 +184,15 @@ final jasmrDetailProvider = FutureProvider.family<JasmrWork, String>((
 
   try {
     final detailed = await api.fetchWorkDetails(cached);
-    await db.upsertWork(detailed);
-    return await db.getWork(workId) ?? detailed;
+    // 站点偶尔解析不出音频地址，此时保留缓存里已有的音频，避免越刷越坏。
+    final merged =
+        (detailed.audioUrl == null || detailed.audioUrl!.isEmpty) &&
+            cached.audioUrl != null &&
+            cached.audioUrl!.isNotEmpty
+        ? detailed.copyWith(audioUrl: cached.audioUrl)
+        : detailed;
+    await db.upsertWork(merged);
+    return await db.getWork(workId) ?? merged;
   } catch (e) {
     if (cached.audioUrl != null && cached.audioUrl!.isNotEmpty) {
       return cached;

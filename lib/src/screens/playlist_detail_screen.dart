@@ -745,10 +745,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   width: 116,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () {
+                    onTap: () async {
                       final work = JasmrWork.fromJsonString(
                         row['payload'] as String?,
                       );
+                      if (work != null) {
+                        // 歌单里保存的是完整作品数据（含音频地址），先写回本地缓存，
+                        // 详情页优先命中缓存，不再因为摘要覆盖或联网失败变成不可播放。
+                        try {
+                          await JasmrDatabase.instance.upsertWork(work);
+                        } catch (_) {}
+                      }
+                      if (!context.mounted) return;
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => JasmrWorkDetailScreen(

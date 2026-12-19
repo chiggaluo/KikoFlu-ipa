@@ -132,9 +132,55 @@ class JasmrDatabase {
   Future<void> upsertWork(JasmrWork work) async {
     final db = await database;
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'jasmr_works',
+        where: 'id = ?',
+        whereArgs: [work.id],
+        limit: 1,
+      );
+      final existing = existingRows.isEmpty ? null : existingRows.first;
+      final map = work.toDbMap();
+      if (existing != null) {
+        // 列表/搜索页的摘要是“残缺详情”，不能把详情页已经抓到的音频地址、
+        // 页面地址、封面等覆盖成 null，否则歌单里的作品会变成有封面但无法播放。
+        String? nonEmpty(Object? value) {
+          if (value is! String) return null;
+          final trimmed = value.trim();
+          return trimmed.isEmpty ? null : trimmed;
+        }
+
+        void keepIfMissing(String key, String existingKey) {
+          final value = map[key];
+          final missing =
+              value == null || (value is String && value.trim().isEmpty);
+          if (missing) {
+            final old = nonEmpty(existing[existingKey]);
+            if (old != null) map[key] = old;
+          }
+        }
+
+        keepIfMissing('audio_url', 'audio_url');
+        keepIfMissing('page_url', 'page_url');
+        keepIfMissing('cover_url', 'cover_url');
+        keepIfMissing('circle', 'circle');
+        keepIfMissing('cv', 'cv');
+        keepIfMissing('release_date', 'release_date');
+        keepIfMissing('age_rating', 'age_rating');
+        keepIfMissing('synopsis', 'synopsis');
+        keepIfMissing('title', 'title');
+        if (map['post_id'] == null && existing['post_id'] != null) {
+          map['post_id'] = existing['post_id'];
+        }
+        if ((map['tags'] as String?)?.trim().isEmpty ?? true) {
+          map['tags'] = existing['tags'] ?? '';
+        }
+        if ((map['categories'] as String?)?.trim().isEmpty ?? true) {
+          map['categories'] = existing['categories'] ?? '';
+        }
+      }
       await txn.insert(
         'jasmr_works',
-        work.toDbMap(),
+        map,
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 

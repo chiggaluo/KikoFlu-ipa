@@ -43,6 +43,15 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialWork;
+    if (initial != null) {
+      // 从歌单/标记列表直接打开时，入口带来的作品数据（可能含音频地址和章节）
+      // 先填补本地缓存，避免缓存缺失或被列表摘要冲掉后无法播放/报 Bad state。
+      ref
+          .read(jasmrDatabaseProvider)
+          .upsertWork(initial)
+          .catchError((Object _) {});
+    }
     if (widget.autoplayOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _autoPlay());
     }
@@ -79,6 +88,13 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
 
     try {
       var playable = work;
+      final fallback = widget.initialWork;
+      if ((playable.audioUrl == null || playable.audioUrl!.isEmpty) &&
+          fallback != null &&
+          fallback.audioUrl != null &&
+          fallback.audioUrl!.isNotEmpty) {
+        playable = playable.copyWith(audioUrl: fallback.audioUrl);
+      }
       if (playable.audioUrl == null || playable.audioUrl!.isEmpty) {
         // 如果详情页正在后台加载，直接复用同一次请求，避免重复等待。
         if (!ref.read(jasmrDetailProvider(widget.workId)).isLoading) {
